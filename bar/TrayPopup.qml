@@ -1,28 +1,15 @@
 import QtQuick
 import QtQuick.Layouts
 import "Theme.js" as Theme
+import "TrayInfo.js" as TrayInfo
 
 Item {
     id: root
     property var items: []
-    signal pick(var item, int x, int y)
+    signal pick(var item)
 
     implicitWidth: content.implicitWidth
     implicitHeight: content.implicitHeight
-
-    function titleFor(item) {
-        var t = String(item.title || item.id || "Tray item");
-        t = t.replace(/_status_icon_1$/, "").replace(/_/g, " ").trim();
-        return t || "Tray item";
-    }
-
-    function subtitleFor(item) {
-        var t = titleFor(item);
-        var d = String(item.tooltipDescription || "").trim();
-        if (d && d !== t && d !== String(item.title || "") && d !== String(item.id || ""))
-            return d;
-        return "";
-    }
 
     ColumnLayout {
         id: content
@@ -90,7 +77,7 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            text: root.titleFor(modelData)
+                            text: TrayInfo.title(modelData)
                             color: Theme.text
                             font.family: Theme.font
                             font.pixelSize: Theme.fontSize
@@ -99,7 +86,7 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            text: root.subtitleFor(modelData)
+                            text: TrayInfo.status(modelData)
                             visible: !!text
                             color: Theme.muted
                             font.family: Theme.font
@@ -113,10 +100,7 @@ Item {
 
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: {
-                        var p = row.mapToItem(null, 0, 0);
-                        root.pick(modelData, p.x, p.y);
-                    }
+                    onClicked: root.pick(modelData)
                 }
             }
         }

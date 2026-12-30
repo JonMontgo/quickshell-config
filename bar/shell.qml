@@ -127,6 +127,12 @@ ShellRoot {
                 targetBar.showPopupAt(kind, targetBar.width / 2, "");
         }
 
+        function trayMenu(index: int): void {
+            var list = barVariants.instances || [];
+            if (list.length > 0 && root.trayItems[index])
+                list[0].showTrayItem(root.trayItems[index], null);
+        }
+
         function hide(): void {
             var list = barVariants.instances || [];
             for (var i = 0; i < list.length; ++i)
@@ -141,6 +147,8 @@ ShellRoot {
     ResizeOsd {
         active: (root.hypr.submap || "default") === "resize"
     }
+
+    DictationOsd {}
 
     Variants {
         id: barVariants
@@ -190,6 +198,7 @@ ShellRoot {
 
             property string popupKind: ""
             property string popupFocus: ""
+            property var popupTrayItem: null
             property int popupX: 0
             property bool popupOpen: false
             property bool popupHovered: false
@@ -208,6 +217,7 @@ ShellRoot {
                 case "clock": return 350;
                 case "volume": return 350;
                 case "tray": return 340;
+                case "trayitem": return 300;
                 case "brightness": return 330;
                 case "battery": return 340;
                 case "network": return 350;
@@ -271,6 +281,11 @@ ShellRoot {
                 bar.popupOpen = false;
                 bar.popupHovered = false;
                 popupHideTimer.stop();
+            }
+
+            function showTrayItem(trayItem, item) {
+                bar.popupTrayItem = trayItem;
+                bar.showPopup("trayitem", item, "");
             }
 
             function toggleTray(item) {
@@ -407,6 +422,7 @@ ShellRoot {
         case "clock": return clockPopupComp;
         case "volume": return volumePopupComp;
         case "tray": return trayPopupComp;
+        case "trayitem": return trayMenuPopupComp;
         case "brightness": return brightnessPopupComp;
         case "battery": return batteryPopupComp;
         case "network": return networkPopupComp;
@@ -445,13 +461,24 @@ ShellRoot {
         id: trayPopupComp
         TrayPopup {
             items: bar.trayItems
-            onPick: function(item, x, y) {
-                if (item.hasMenu)
-                    item.display(popup, x, y);
-                else
+            onPick: function(item) {
+                if (item.hasMenu) {
+                    bar.popupTrayItem = item;
+                    bar.popupKind = "trayitem";
+                } else {
                     item.activate();
-                bar.hidePopup();
+                    bar.hidePopup();
+                }
             }
+        }
+    }
+
+    Component {
+        id: trayMenuPopupComp
+        TrayMenuPopup {
+            item: bar.popupTrayItem
+            open: bar.popupOpen
+            onDone: bar.hidePopup()
         }
     }
 
@@ -904,6 +931,7 @@ ShellRoot {
                     model: bar.trayVisible
 
                     delegate: Item {
+                        id: trayIcon
                         required property var modelData
                         width: 20
                         height: bar.contentHeight
@@ -932,13 +960,20 @@ ShellRoot {
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                             onClicked: function(mouse) {
                                 if (mouse.button === Qt.RightButton || modelData.onlyMenu) {
-                                    if (modelData.hasMenu) {
-                                        var p = parent.mapToItem(null, mouse.x, mouse.y);
-                                        modelData.display(bar, p.x, p.y);
-                                    }
+                                    bar.showTrayItem(modelData, trayIcon);
                                 } else {
                                     modelData.activate();
+                                    bar.hidePopup();
                                 }
+                            }
+                        }
+
+                        HoverHandler {
+                            onHoveredChanged: {
+                                if (hovered)
+                                    bar.showTrayItem(trayIcon.modelData, trayIcon);
+                                else
+                                    bar.schedulePopupHide();
                             }
                         }
                     }

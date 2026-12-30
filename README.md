@@ -13,6 +13,8 @@
     ├── Theme.js -> ../lib/Theme.js
     ├── *Popup.qml        # hover/click popups
     ├── ResizeOsd.qml     # resize-submap OSD
+    ├── DictationOsd.qml  # voice bars while Handy records
+    ├── PillGlow.qml      # glowing outline used by DictationOsd
     ├── weather.conf      # optional weather location override
     └── scripts/          # bar-sys.py, bar-hypr.py, bar-weather.py, bar-vpn.py
 ```
@@ -96,8 +98,9 @@ Features:
 - **Battery** — hover for state, time remaining, health, and the power profile
   picker.
 - **Clock** — hover for a live date/time and month calendar.
-- **Tray** — shows up to 3 app-service icons; the down arrow opens the full
-  list, including each item's menu.
+- **Tray** — shows up to 3 app-service icons. Hover (or right-click) one for the
+  app's name, status, and its own menu, with submenus expanding in place;
+  left-click opens the app. The down arrow lists every item when there are more.
 - **Resize OSD** — `Super+R` enters Hyprland's resize submap and a bottom-center
   Nord glass card shows `h`/`j`/`k`/`l` (narrower / taller / shorter / wider)
   plus `-`/`+` to decrease / increase the global gaps, and Esc / Super+R to
@@ -106,10 +109,18 @@ Features:
   keys call `~/.config/hypr/scripts/gaps.sh`, which adjusts `gaps_in` and
   `gaps_out` at runtime.
 
+- **Dictation OSD** — a top-center pill with live voice bars and a glow that
+  brightens as you speak, shown while Handy is recording. It appears when Handy opens its microphone stream in PipeWire and
+  disappears when that stream closes, so it needs Handy's "always-on
+  microphone" setting to stay off. The bars come from
+  `bar/scripts/bar-dictation.py` (needs `python-numpy`), which listens to the
+  default microphone and only runs while the pill is showing.
+
 IPC helpers (useful for debugging):
 
 ```bash
 qs ipc -p ~/.config/quickshell/bar/shell.qml call bar popup system
+qs ipc -p ~/.config/quickshell/bar/shell.qml call bar trayMenu 0
 qs ipc -p ~/.config/quickshell/bar/shell.qml call bar hide
 qs ipc -p ~/.config/quickshell/bar/shell.qml call bar state
 ```
