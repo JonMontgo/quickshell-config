@@ -23,11 +23,47 @@ ShellRoot {
     property var weather: ({ "ok": false })
     property var vpn: ({ "connected": false, "active": "" })
     property var now: new Date()
+    // When true the bar holds a Wayland idle inhibitor, so hypridle never
+    // sees the session as idle and the screen stays unlocked.
+    property bool keepAwake: false
 
     readonly property var sink: Pipewire.defaultAudioSink
     readonly property var source: Pipewire.defaultAudioSource
     readonly property var battery: UPower.displayDevice
     readonly property var trayItems: SystemTray.items.values
+
+    readonly property bool batteryReady: !!(root.battery && root.battery.ready && root.battery.isLaptopBattery)
+    readonly property int batteryPct: {
+        if (!root.batteryReady)
+            return 0;
+        var p = root.battery.percentage;
+        if (p <= 0)
+            return 0;
+        return Math.round(p <= 1.5 ? p * 100 : p);
+    }
+    readonly property bool batteryCharging: root.batteryReady && (
+        root.battery.state === UPowerDeviceState.Charging
+        || root.battery.state === UPowerDeviceState.FullyCharged
+    )
+    readonly property bool batteryDischarging: root.batteryReady && (
+        root.battery.state === UPowerDeviceState.Discharging
+        || root.battery.state === UPowerDeviceState.Empty
+        || root.battery.state === UPowerDeviceState.PendingDischarge
+    )
+    readonly property bool batteryLow: root.batteryDischarging && root.batteryPct > 0 && root.batteryPct < 20
+    readonly property bool batteryCritical: root.batteryDischarging && (
+        (root.batteryPct > 0 && root.batteryPct < 10)
+        || root.battery.state === UPowerDeviceState.Empty
+    )
+
+    // Active low/critical battery alert state: "", "low" (10% bar pop-out), or "critical" (5% center OSD)
+    property string batteryAlertLevel: ""
+    property int batteryAlertPct: 0
+    property int batteryAlertSeq: 0
+    property bool batteryAlertTesting: false
+    readonly property int batteryAlertDuration: 5000
+    property bool batteryWarnedLow: false
+    property bool batteryWarnedCritical: false
 
     readonly property var trayVisible: (root.trayItems || []).slice(0, 3)
     readonly property bool trayHasMore: (root.trayItems || []).length > 3
@@ -109,6 +145,76 @@ ShellRoot {
         }
     }
 
+    function batteryRemainingText() {
+        if (!root.batteryReady)
+            return "";
+        var seconds = root.battery.timeToEmpty;
+        if (!seconds || seconds < 60)
+            return "";
+        var h = Math.floor(seconds / 3600);
+        var m = Math.floor((seconds % 3600) / 60);
+        if (h > 0)
+            return h + "h " + m + "m";
+        return m + "m";
+    }
+
+    function triggerBatteryAlert(level, pct, isTest) {
+        root.hideOtherPopups(null);
+        root.batteryAlertTesting = !!isTest;
+        root.batteryAlertPct = pct;
+        root.batteryAlertLevel = level;
+        root.batteryAlertSeq += 1;
+        batteryAlertTimer.restart();
+    }
+
+    function dismissBatteryAlert() {
+        batteryAlertTimer.stop();
+        root.batteryAlertLevel = "";
+        root.batteryAlertTesting = false;
+    }
+
+    function checkBatteryAlerts() {
+        if (!root.batteryReady)
+            return;
+        if (root.batteryCharging) {
+            root.batteryWarnedLow = false;
+            root.batteryWarnedCritical = false;
+            if (!root.batteryAlertTesting && root.batteryAlertLevel !== "")
+                root.dismissBatteryAlert();
+            return;
+        }
+        if (root.batteryPct > 11)
+            root.batteryWarnedLow = false;
+        if (root.batteryPct > 6)
+            root.batteryWarnedCritical = false;
+        if (!root.batteryDischarging)
+            return;
+        if (root.batteryPct <= 0 && root.battery.state !== UPowerDeviceState.Empty)
+            return;
+
+        if (root.batteryPct <= 5 && !root.batteryWarnedCritical) {
+            root.batteryWarnedCritical = true;
+            root.batteryWarnedLow = true;
+            root.triggerBatteryAlert("critical", root.batteryPct, false);
+        } else if (root.batteryPct <= 10 && !root.batteryWarnedLow) {
+            root.batteryWarnedLow = true;
+            root.triggerBatteryAlert("low", root.batteryPct, false);
+        }
+    }
+
+    onBatteryReadyChanged: root.checkBatteryAlerts()
+    onBatteryPctChanged: root.checkBatteryAlerts()
+    onBatteryDischargingChanged: root.checkBatteryAlerts()
+    onBatteryChargingChanged: root.checkBatteryAlerts()
+    Component.onCompleted: root.checkBatteryAlerts()
+
+    Timer {
+        id: batteryAlertTimer
+        interval: root.batteryAlertDuration
+        repeat: false
+        onTriggered: root.dismissBatteryAlert()
+    }
+
     IpcHandler {
         target: "bar"
 
@@ -137,10 +243,41 @@ ShellRoot {
             var list = barVariants.instances || [];
             for (var i = 0; i < list.length; ++i)
                 list[i].hidePopup();
+            root.dismissBatteryAlert();
         }
 
         function state(): string {
-            return JSON.stringify({ sys: root.sys, hypr: root.hypr, weather: root.weather, vpn: root.vpn });
+            return JSON.stringify({
+                sys: root.sys,
+                hypr: root.hypr,
+                weather: root.weather,
+                vpn: root.vpn,
+                keepAwake: root.keepAwake,
+                battery: {
+                    ready: root.batteryReady,
+                    percent: root.batteryPct,
+                    discharging: root.batteryDischarging,
+                    charging: root.batteryCharging,
+                    alert: root.batteryAlertLevel
+                }
+            });
+        }
+
+        function keepAwake(on: bool): void {
+            root.keepAwake = on;
+        }
+
+        function toggleKeepAwake(): void {
+            root.keepAwake = !root.keepAwake;
+        }
+
+        function testBatteryAlert(level: string): void {
+            if (level === "low" || level === "10")
+                root.triggerBatteryAlert("low", 10, true);
+            else if (level === "critical" || level === "5")
+                root.triggerBatteryAlert("critical", 5, true);
+            else
+                root.dismissBatteryAlert();
         }
     }
 
@@ -149,6 +286,15 @@ ShellRoot {
     }
 
     DictationOsd {}
+
+    BatteryCriticalOsd {
+        active: root.batteryAlertLevel === "critical"
+        percentage: root.batteryAlertPct
+        remaining: root.batteryAlertTesting ? "8m" : root.batteryRemainingText()
+        duration: root.batteryAlertDuration
+        triggerSeq: root.batteryAlertSeq
+        onDismissed: root.dismissBatteryAlert()
+    }
 
     Variants {
         id: barVariants
@@ -171,6 +317,11 @@ ShellRoot {
             WlrLayershell.namespace: "quickshell-bar"
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
             focusable: false
+
+            IdleInhibitor {
+                enabled: root.keepAwake
+                window: bar
+            }
 
             readonly property int contentHeight: root.contentHeight
             readonly property string home: root.home
@@ -393,16 +544,15 @@ ShellRoot {
     }
 
     function batteryPercent() {
-        if (!bar.battery || !bar.battery.ready)
-            return 0;
-        var p = bar.battery.percentage;
-        return Math.round(p <= 1.5 ? p * 100 : p);
+        return root.batteryPct;
     }
 
     function batteryIcon() {
         var pct = bar.batteryPercent();
-        if (bar.battery && bar.battery.ready && bar.battery.state === UPowerDeviceState.Charging)
+        if (root.batteryCharging)
             return "󰂄";
+        if (root.batteryCritical || root.batteryAlertLevel === "critical")
+            return "󰂃";
         if (pct >= 95) return "󰁹";
         if (pct >= 75) return "󰂁";
         if (pct >= 50) return "󰁾";
@@ -560,6 +710,37 @@ ShellRoot {
                 if (bar.popupOpen)
                     bar.popupOpen = false;
             }
+        }
+    }
+
+    readonly property real batteryAnchorX: batteryItem.visible
+        ? (right.x + batteryItem.x + batteryItem.width / 2)
+        : (bar.width - 140)
+    readonly property real batteryWarningLeft: Math.max(
+        8,
+        Math.min(bar.width - batteryWarningContent.implicitWidth - 8, bar.batteryAnchorX - batteryWarningContent.implicitWidth / 2)
+    )
+
+    PopupWindow {
+        id: batteryWarningPopup
+        anchor.window: bar
+        anchor.rect.x: Math.round(bar.batteryWarningLeft)
+        anchor.rect.y: bar.contentHeight
+        implicitWidth: batteryWarningContent.implicitWidth
+        implicitHeight: batteryWarningContent.implicitHeight
+        visible: root.batteryAlertLevel === "low"
+        color: "transparent"
+
+        BatteryBarWarning {
+            id: batteryWarningContent
+            anchors.fill: parent
+            active: root.batteryAlertLevel === "low"
+            percentage: root.batteryAlertPct
+            remaining: root.batteryAlertTesting ? "18m" : root.batteryRemainingText()
+            duration: root.batteryAlertDuration
+            triggerSeq: root.batteryAlertSeq
+            caretX: bar.batteryAnchorX - bar.batteryWarningLeft
+            onDismissed: root.dismissBatteryAlert()
         }
     }
 
@@ -734,6 +915,28 @@ ShellRoot {
             }
 
             Item {
+                id: awakeItem
+                width: awakeLabel.implicitWidth + 16
+                height: bar.contentHeight
+
+                Text {
+                    id: awakeLabel
+                    anchors.centerIn: parent
+                    // md-eye / md-eye_off
+                    text: root.keepAwake ? "󰈈" : "󰈉"
+                    color: root.keepAwake ? Theme.text : Theme.muted
+                    font.family: Theme.font
+                    font.pixelSize: Theme.fontSizeLarge
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.keepAwake = !root.keepAwake
+                }
+            }
+
+            Item {
                 id: volumeItem
                 width: volumeRow.implicitWidth + 16
                 height: bar.contentHeight
@@ -875,7 +1078,9 @@ ShellRoot {
 
             Item {
                 id: batteryItem
-                visible: bar.batteryPercent() > 0
+                readonly property bool isRed: root.batteryCritical || root.batteryAlertLevel === "critical"
+                readonly property bool isOrange: !isRed && (root.batteryLow || root.batteryAlertLevel === "low")
+                visible: bar.batteryPercent() > 0 || root.batteryAlertLevel !== ""
                 width: batteryLabel.implicitWidth + 16
                 height: bar.contentHeight
 
@@ -883,13 +1088,18 @@ ShellRoot {
                     id: batteryLabel
                     anchors.centerIn: parent
                     text: bar.batteryPercent() + "% " + bar.batteryIcon()
-                    color: Theme.text
+                    color: batteryItem.isRed
+                        ? Theme.red
+                        : (batteryItem.isOrange ? Theme.orange : Theme.text)
                     font.family: Theme.font
                     font.pixelSize: Theme.fontSize
+                    font.bold: batteryItem.isRed
                 }
 
                 HoverHandler {
                     onHoveredChanged: {
+                        if (root.batteryAlertLevel === "low")
+                            return;
                         if (hovered)
                             bar.showPopup("battery", batteryItem, "");
                         else

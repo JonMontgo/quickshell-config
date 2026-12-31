@@ -80,6 +80,9 @@ Features:
   asks for attention (for example clicking a link that opens in a browser on
   another workspace) and stays that way until you focus that workspace.
 - **Volume** — default output volume; hover for output and input sliders.
+- **Keep awake** — the eye icon left of the volume controls a Wayland idle
+  inhibitor. Click to toggle: an open eye means the screen will not lock from
+  idling, a muted crossed-out eye means normal idle/lock behaviour.
 - **Weather** — current conditions next to the volume; hover for the next few
   hours, a 5-day forecast, highs/lows, humidity, wind, rain chance, and
   sunrise/sunset. It locates itself from your public IP, keeps using the last
@@ -96,7 +99,10 @@ Features:
   breakdown, sensors, disk).
 - **Brightness** — hover for a brightness slider.
 - **Battery** — hover for state, time remaining, health, and the power profile
-  picker.
+  picker. While discharging, the bar text and icon turn orange below **20%** and
+  red below **10%**. At **10%**, a warning pops out beneath the bar widget for 5
+  seconds; at **5%**, a critical warning pops into the center of the screen for
+  5 seconds. Plugging in the charger (or clicking an alert) dismisses it early.
 - **Clock** — hover for a live date/time and month calendar.
 - **Tray** — shows up to 3 app-service icons. Hover (or right-click) one for the
   app's name, status, and its own menu, with submenus expanding in place;
@@ -123,6 +129,10 @@ qs ipc -p ~/.config/quickshell/bar/shell.qml call bar popup system
 qs ipc -p ~/.config/quickshell/bar/shell.qml call bar trayMenu 0
 qs ipc -p ~/.config/quickshell/bar/shell.qml call bar hide
 qs ipc -p ~/.config/quickshell/bar/shell.qml call bar state
+qs ipc -p ~/.config/quickshell/bar/shell.qml call bar toggleKeepAwake
+qs ipc -p ~/.config/quickshell/bar/shell.qml call bar testBatteryAlert low
+qs ipc -p ~/.config/quickshell/bar/shell.qml call bar testBatteryAlert critical
+qs ipc -p ~/.config/quickshell/bar/shell.qml call bar testBatteryAlert dismiss
 ```
 
 Data comes from two long-running Python feeds:

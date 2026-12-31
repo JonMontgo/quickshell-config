@@ -36,7 +36,22 @@ Item {
             return "";
         var h = Math.floor(seconds / 3600);
         var m = Math.floor((seconds % 3600) / 60);
-        return h + "h " + m + "m";
+        if (h > 0)
+            return h + "h " + m + "m";
+        return m + "m";
+    }
+
+    function accentColor() {
+        if (!root.ready)
+            return Theme.accent;
+        if (root.battery.state === UPowerDeviceState.Charging || root.battery.state === UPowerDeviceState.FullyCharged)
+            return Theme.green;
+        var p = root.pct(root.battery.percentage);
+        if (p < 10)
+            return Theme.red;
+        if (p < 20)
+            return Theme.orange;
+        return Theme.accent;
     }
 
     function remainingText() {
@@ -63,7 +78,7 @@ Item {
 
         Text {
             text: root.ready ? root.pct(root.battery.percentage) + "%" : "--"
-            color: Theme.accent
+            color: root.accentColor()
             font.family: Theme.font
             font.pixelSize: Theme.fontSizeXL
             Layout.fillWidth: true
